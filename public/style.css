@@ -341,6 +341,12 @@ body.entering #nav { translate: -100% 0; }
 .user.long { font-size: 1.02rem; line-height: 1.62; letter-spacing: 0; font-family: var(--body); font-weight: 400; }
 .user p:not(.notice) { white-space: pre-wrap; }
 .user .report { font: .95rem/1.55 var(--body); letter-spacing: 0; }
+.subtask-report { margin: 10px 0 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--soft); padding: 6px 12px; font-size: .88rem; }
+.subtask-report summary { cursor: pointer; color: var(--faint); font-weight: 500; }
+.subtask-report[open] summary { color: var(--ink); margin-bottom: 8px; }
+.subtask-report-body { margin: 0; max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .84rem/1.5 var(--mono); color: var(--ink); }
+.sched-draft-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.sched-draft-row input { flex: 1; min-width: 0; }
 .user .notice { margin-top: 10px; font-family: var(--body); letter-spacing: 0; line-height: 1.5; }
 .user > footer { margin-top: 6px; font-family: var(--body); letter-spacing: 0; }
 .editor { display: grid; gap: 10px; }

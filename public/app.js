@@ -1978,6 +1978,21 @@ $('open-schedules').addEventListener('click', guard(async () => {
   await loadSchedules();
 }));
 $('sched-close').addEventListener('click', () => $('schedules-dialog').close());
+$('sched-draft-btn').addEventListener('click', guard(async () => {
+  const input = $('sched-draft-input').value.trim();
+  if (!input) return;
+  const { draft } = await api('POST', 'schedules/draft', { text: input });
+  $('sched-name').value = draft.name;
+  $('sched-text').value = draft.text;
+  $('sched-time').value = draft.time;
+  if (draft.agent) {
+    $('sched-agent').value = draft.agent;
+    $('sched-agent').dispatchEvent(new Event('change'));
+  }
+  const set = new Set(draft.days.map(String));
+  for (const box of $('sched-days').querySelectorAll('input[type=checkbox]')) box.checked = set.has(box.value);
+  showToast('Form filled — review and save');
+}));
 $('schedule-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('sched-problem').textContent = '';

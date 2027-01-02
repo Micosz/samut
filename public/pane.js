@@ -635,13 +635,22 @@ export function createPane(root, ctx) {
     const label = `${names[run.agent] ?? run.agent}${run.model ? ` · ${modelName(run.model)}` : ''}${run.kind === 'review' ? ' · Review' : isSide(run) ? ' · Aside' : ''}`;
     const parts = [];
     if (userMsg) {
-      const head = element('div', { className: 'time' }, element('span', { textContent: when(run.createdAt) }),
-        ...(!run.replacedAt && run.kind === 'chat' ? [editButton(run, userMsg.text), rememberButton(userMsg.text)] : []));
-      parts.push(head);
-      if (editors.has(run.id)) parts.push(editorNode(run, userMsg.text));
-      else parts.push(element('div', { className: 'user', textContent: userMsg.text }));
-      if (attached.length) {
-        parts.push(element('ul', { className: 'sent-files' }, ...attached.map((f) => element('li', { textContent: f.files != null ? `${f.name} (${f.files} files)` : f.name }))));
+      const isReport = userMsg.text.startsWith('[Sub-task report]');
+      if (isReport && !editors.has(run.id)) {
+        const title = /Task "([^"]+)"/.exec(userMsg.text)?.[1] ?? 'Sub-task';
+        const status = /finished with status:\s*([a-z_]+)/i.exec(userMsg.text)?.[1] ?? 'done';
+        parts.push(element('details', { className: 'subtask-report' },
+          element('summary', { textContent: `Sub-task finished: ${title} · ${status}` }),
+          element('pre', { className: 'subtask-report-body', textContent: userMsg.text })));
+      } else {
+        const head = element('div', { className: 'time' }, element('span', { textContent: when(run.createdAt) }),
+          ...(!run.replacedAt && run.kind === 'chat' ? [editButton(run, userMsg.text), rememberButton(userMsg.text)] : []));
+        parts.push(head);
+        if (editors.has(run.id)) parts.push(editorNode(run, userMsg.text));
+        else parts.push(element('div', { className: 'user', textContent: userMsg.text }));
+        if (attached.length) {
+          parts.push(element('ul', { className: 'sent-files' }, ...attached.map((f) => element('li', { textContent: f.files != null ? `${f.name} (${f.files} files)` : f.name }))));
+        }
       }
     }
     const article = element('article', { className: isSide(run) ? 'side' : '' }, speaker(run, label), ...answerNodes(run, events, messages));
