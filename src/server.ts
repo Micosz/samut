@@ -14,6 +14,7 @@ import { applyCopyChanges, inspectCopy, MergeConflictError, removeFolderCopy, un
 import { openDb } from './db.ts';
 import { summarizeRecords } from './history.ts';
 import { generateFollowUpSuggestion } from './suggestions.ts';
+import { checkForUpdates, type CheckUpdates, type UpdateStatus } from './updates.ts';
 import { pickDefaultModel, readDefaultModels, saveDefaultModels, type DefaultModelScope } from './default-models.ts';
 import { AppError } from './errors.ts';
 import { exportChatMarkdown, exportDisposition } from './export.ts';
@@ -60,6 +61,8 @@ export type ServerOptions = {
   checkAgentsInBackground?: boolean;
   suggestAllAgents?: boolean;
   readWebPage?: ReadWebPage;
+  checkUpdates?: CheckUpdates;
+  checkUpdatesInBackground?: boolean;
   calendarClaude?: CalendarClaudeRunner;
   calendarReader?: CalendarReaderFn;
   calendarStatus?: CalendarStatusFn;
@@ -295,6 +298,17 @@ export async function startServer(options: ServerOptions) {
     },
   });
   const nowFn = options.now ?? Date.now;
+  let updateStatus: UpdateStatus = { checkedAt: null, updates: [] };
+  const runUpdateCheck = async (): Promise<UpdateStatus> => {
+    try {
+      const checker = options.checkUpdates ?? checkForUpdates;
+      const updates = await checker({ codex: statuses.codex?.version ?? null });
+      updateStatus = { checkedAt: nowFn(), updates };
+    } catch {
+      updateStatus = { checkedAt: nowFn(), updates: updateStatus.updates };
+    }
+    return updateStatus;
+  };
   const retriedOnQuota = new Set<string>();
   const quotaTimers = new Map<string, NodeJS.Timeout>();
   const scheduler = createScheduler({
@@ -1318,6 +1332,11 @@ export async function startServer(options: ServerOptions) {
         await runner.restore(id!, undo);
         return reply(200, {});
       }
+      case 'GET updates':
+        return reply(200, updateStatus);
+      case 'POST updates/:id':
+        if (id !== 'check') throw new AppError(404, 'not_found', 'Not found');
+        return reply(200, await runUpdateCheck());
       case 'GET settings': {
         const installed = Boolean(findOfficeTools(options.dataDir));
         const unavailableAgents = installed
@@ -1512,6 +1531,10 @@ export async function startServer(options: ServerOptions) {
     attachments.cleanUp();
     if (lease.state().state === 'held') void backups.daily();
   }, 60 * 60 * 1000);
+  if (options.checkUpdatesInBackground) {
+    const timer = setTimeout(() => { void runUpdateCheck(); }, 2_000);
+    timer.unref?.();
+  }
   let stopping: Promise<void> | undefined;
   return {
     port,

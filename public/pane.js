@@ -812,7 +812,7 @@ export function createPane(root, ctx) {
       const label = file.files != null ? `${file.name} (${file.files} ${file.files === 1 ? 'file' : 'files'})` : file.name;
       return element('li', {}, label, rm);
     }));
-    q('pdf-hint').hidden = !files.some((f) => f.files == null && /\.pdf$/i.test(f.name));
+    q('pdf-hint').hidden = true;
     if (!files.length) q('left-out').textContent = '';
     const folder = current ? current.chat.workspace : draft.folder;
     q('folder').hidden = Boolean(current ? current.chat.projectId : draft.project);
