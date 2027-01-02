@@ -519,7 +519,7 @@ export function createPane(root, ctx) {
       const used = current.used.get(run.id);
       if (used) foot.append(element('small', { textContent: tokensText(used), title: tokensText(used, wholeFmt) }));
       nodes.push(foot);
-      if (latest && run.agent === 'claude' && run.kind === 'chat' && run.status === 'succeeded' && !current.runs.some(activeRun)) {
+      if (latest && run.kind === 'chat' && run.status === 'succeeded' && !current.runs.some(activeRun)) {
         const suggestion = events.findLast((event) => event.type === 'suggestion')?.payload?.text;
         if (typeof suggestion === 'string' && suggestion.trim()) nodes.push(suggestionButton(suggestion.trim()));
       }
@@ -1425,24 +1425,70 @@ export function createPane(root, ctx) {
     return true;
   }
 
-  /* Quote reply on selected answer text */
+  /* Quote reply with optional note as composer chips */
+  const quotes = [];
   const quoteBtn = element('button', { type: 'button', className: 'quote-reply', textContent: 'Reply', hidden: true });
+  const quotePopover = element('div', { className: 'quote-popover', hidden: true });
+  const quotePreview = element('p', { className: 'quote-popover-preview' });
+  const quoteNoteInput = element('input', { type: 'text', placeholder: 'Add a note (optional)…', ariaLabel: 'Why did you highlight this?' });
+  const quoteAddBtn = element('button', { type: 'button', className: 'primary', textContent: 'Add' });
+  const quoteCancelBtn = element('button', { type: 'button', className: 'quiet', textContent: 'Cancel' });
+  quotePopover.append(quotePreview, quoteNoteInput, element('div', { className: 'quote-popover-actions' }, quoteCancelBtn, quoteAddBtn));
   let quotedSelection = '';
+  let pendingQuote = '';
+
+  function drawQuotes() {
+    const box = q('quote-chips');
+    if (!box) return;
+    box.replaceChildren(...quotes.map((item, idx) => {
+      const label = item.note ? `${item.note} · “${item.text}”` : `“${item.text}”`;
+      const rm = element('button', { type: 'button', textContent: '×', ariaLabel: 'Remove quote', title: 'Remove quote' });
+      rm.addEventListener('click', () => {
+        quotes.splice(idx, 1);
+        drawQuotes();
+      });
+      return element('span', { className: 'quote-chip', title: item.note ? `${item.note}\n${item.text}` : item.text }, element('span', { textContent: label }), rm);
+    }));
+  }
+
+  function closeQuotePopover() {
+    quotePopover.hidden = true;
+    pendingQuote = '';
+    quoteNoteInput.value = '';
+  }
+
+  function commitQuote() {
+    const selected = pendingQuote.trim();
+    if (!selected) return closeQuotePopover();
+    quotes.push({ text: selected, note: quoteNoteInput.value.trim() });
+    drawQuotes();
+    closeQuotePopover();
+    q('text').focus();
+    drawComposer();
+  }
+
   quoteBtn.addEventListener('pointerdown', (event) => event.preventDefault());
   quoteBtn.addEventListener('click', () => {
     const selected = quotedSelection.trim();
     if (!selected) return;
-    const quoted = selected.split('\n').map((line) => `> ${line}`).join('\n');
-    const input = q('text');
-    input.value = input.value.trim() ? `${input.value}\n\n${quoted}\n\n` : `${quoted}\n\n`;
-    input.focus();
-    fit();
-    drawComposer();
-    window.getSelection()?.removeAllRanges();
+    pendingQuote = selected;
+    quotePreview.textContent = selected.length > 220 ? `${selected.slice(0, 217)}…` : selected;
+    quoteNoteInput.value = '';
+    quotePopover.style.left = quoteBtn.style.left;
+    quotePopover.style.top = quoteBtn.style.top;
     quoteBtn.hidden = true;
+    quotePopover.hidden = false;
+    window.getSelection()?.removeAllRanges();
     quotedSelection = '';
+    quoteNoteInput.focus();
   });
-  root.append(quoteBtn);
+  quoteAddBtn.addEventListener('click', commitQuote);
+  quoteCancelBtn.addEventListener('click', closeQuotePopover);
+  quoteNoteInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); commitQuote(); }
+    if (event.key === 'Escape') { event.preventDefault(); closeQuotePopover(); }
+  });
+  root.append(quoteBtn, quotePopover);
 
   function updateQuoteReply() {
     const sel = window.getSelection();
@@ -1493,6 +1539,7 @@ export function createPane(root, ctx) {
   onDoc('pointerdown', (event) => {
     if (!q('menu').contains(event.target)) q('menu').open = false;
     if (!quoteBtn.contains(event.target)) quoteBtn.hidden = true;
+    if (!quotePopover.hidden && !quotePopover.contains(event.target)) closeQuotePopover();
   });
   onDoc('selectionchange', () => {
     if (caret >= 0 && document.activeElement === q('text') && q('text').selectionStart !== caret) suggest();
@@ -1654,9 +1701,18 @@ export function createPane(root, ctx) {
         attachmentIds = [];
         for (const file of files) attachmentIds.push((await upload(id, file)).attachment.id);
       }
-      const fullText = picked ? formatPickedMessage(text, picked.file, picked.data) : text;
+      const quoteBlock = quotes.length
+        ? `${quotes.map((item) => {
+          const lines = item.text.split('\n').map((line) => `> ${line}`).join('\n');
+          return item.note ? `Note: ${item.note}\n${lines}` : lines;
+        }).join('\n\n')}\n\n`
+        : '';
+      const baseText = picked ? formatPickedMessage(text, picked.file, picked.data) : text;
+      const fullText = quoteBlock + baseText;
       await api('POST', `chats/${id}/messages`, { ...choice, text: fullText, attachmentIds, queue: true });
       picked = null;
+      quotes.length = 0;
+      drawQuotes();
       drawPicked();
       if (q('text').value === text) q('text').value = '';
       fit();

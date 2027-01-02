@@ -476,7 +476,7 @@ async function openChat(id, pane = activePane) {
   await pane.open(id);
 }
 
-async function openBeside(id = null) {
+async function openBeside(id = null, side = 'right') {
   if (id) {
     const existing = panes.find((p) => p.getChatId() === id);
     if (existing) {
@@ -491,20 +491,25 @@ async function openBeside(id = null) {
       await panes[0].open(id);
       return;
     }
-    const right = mountPane();
+    const created = mountPane();
     showPage('chat');
+    if (side === 'left') {
+      panes.reverse();
+      $('panes').prepend(created.root);
+    }
     syncSplitLayout();
-    if (id) await right.open(id);
+    if (id) await created.open(id);
     else {
-      right.showHome(null);
-      setActivePane(right);
-      right.focus();
+      created.showHome(null);
+      setActivePane(created);
+      created.focus();
     }
   } else {
-    if (id) await panes[1].open(id);
+    const target = side === 'left' ? panes[0] : panes[1];
+    if (id) await target.open(id);
     else {
-      setActivePane(panes[1]);
-      panes[1].focus();
+      setActivePane(target);
+      target.focus();
     }
   }
   syncSplitLayout();
@@ -566,10 +571,17 @@ function chatNode(chat) {
     await openBeside(chat.id);
     if (document.body.classList.contains('nav-peek') && !$('search').hidden) await closeSearch();
   }));
+  beside.classList.add('beside');
   beside.disabled = false;
   const remove = iconButton('bin', 'Delete chat', `Delete “${chat.title}”`, guard(() => deleteChat(chat)));
   remove.disabled ||= Boolean(chat.active);
-  return element('li', {}, button, beside, remove);
+  const item = element('li', { draggable: true }, button, beside, remove);
+  item.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData('application/x-protheon-chat', chat.id);
+    event.dataTransfer?.setData('text/plain', chat.title);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  });
+  return item;
 }
 const workingMark = () => element('i', { className: 'status-dot running', title: 'Working', role: 'img', ariaLabel: 'Working' });
 const approvalMark = () => element('i', { className: 'status-dot waiting', title: 'Waiting for approval', role: 'img', ariaLabel: 'Waiting for approval' });
@@ -607,6 +619,29 @@ function projectsNode() {
       ...(project.id === open && mine.length ? [element('ul', {}, ...mine.map(chatNode))] : []));
   })));
 }
+
+const deskEl = $('desk');
+const clearDragZones = () => deskEl.classList.remove('drag-left', 'drag-right');
+deskEl.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer?.types?.includes('application/x-protheon-chat')) return;
+  event.preventDefault();
+  const rect = deskEl.getBoundingClientRect();
+  const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+  deskEl.classList.toggle('drag-left', side === 'left');
+  deskEl.classList.toggle('drag-right', side === 'right');
+});
+deskEl.addEventListener('dragleave', (event) => {
+  if (!deskEl.contains(event.relatedTarget)) clearDragZones();
+});
+deskEl.addEventListener('drop', guard(async (event) => {
+  const chatId = event.dataTransfer?.getData('application/x-protheon-chat');
+  clearDragZones();
+  if (!chatId) return;
+  event.preventDefault();
+  const rect = deskEl.getBoundingClientRect();
+  const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+  await openBeside(chatId, side);
+}));
 
 let searches = 0;
 async function loadChats() {
