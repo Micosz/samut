@@ -2036,6 +2036,61 @@ async function refreshCalendarStatus() {
   drawKairoticSettings();
 }
 
+function drawUpdates(status) {
+  const list = $('updates-list');
+  const note = $('updates-status');
+  const items = status?.updates ?? [];
+  if (!status?.checkedAt) {
+    note.textContent = 'Not checked yet.';
+    list.replaceChildren();
+    return;
+  }
+  if (!items.length) {
+    note.textContent = 'Up to date.';
+    list.replaceChildren();
+    return;
+  }
+  note.textContent = `${items.length} update${items.length === 1 ? '' : 's'} available. Run the command in Terminal when ready.`;
+  list.replaceChildren(...items.map((item) => {
+    const copy = element('button', { type: 'button', className: 'quiet', textContent: 'Copy' });
+    copy.addEventListener('click', guard(async () => {
+      await navigator.clipboard.writeText(item.command);
+      showToast('Copied');
+    }));
+    return element('li', { className: 'update-item' },
+      element('strong', { textContent: `${item.name} (${item.current} → ${item.latest})` }),
+      element('code', { textContent: item.command }),
+      copy);
+  }));
+}
+
+async function checkUpdatesNow() {
+  const button = $('updates-check');
+  button.disabled = true;
+  try {
+    drawUpdates(await api('POST', 'updates/check'));
+    showToast('Updates checked');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('updates-check').addEventListener('click', guard(checkUpdatesNow));
+
+let updatesToastShown = false;
+async function loadUpdatesNotice() {
+  const status = await api('GET', 'updates').catch(() => null);
+  if (!status) return;
+  drawUpdates(status);
+  if (!updatesToastShown && status.updates?.length) {
+    updatesToastShown = true;
+    const first = status.updates[0];
+    showToast(status.updates.length === 1
+      ? `Update available: ${first.name} (${first.latest})`
+      : `${status.updates.length} updates available — check Settings`);
+  }
+}
+
 $('kairotic-connect').addEventListener('click', inSettings(async () => {
   const token = $('kairotic-token').value.trim();
   const url = $('kairotic-url').value.trim();
@@ -2240,6 +2295,7 @@ await guard(async () => {
     setTheme(status.theme);
     setFigure(status.figure);
     setQuotaMode(status.quotaMode);
+    void loadUpdatesNotice();
     setDefaultModels(status.defaultModels);
     document.body.classList.toggle('nav-closed', status.sidebar === 'closed');
     available = showAgents(status);
