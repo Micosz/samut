@@ -487,9 +487,9 @@ export function createPane(root, ctx) {
         }));
         const actions = [retryBtn];
         if (run.status === 'quota_exhausted') {
-          const alt = ctx.getAgents().find((item) => item.available && item.name !== run.agent);
-          if (alt) {
-            const altBtn = element('button', { type: 'button', className: 'quiet', textContent: `Send to ${names[alt.name]}` });
+          const others = ctx.getAgents().filter((item) => item.available && item.name !== run.agent);
+          for (const alt of others) {
+            const altBtn = element('button', { type: 'button', className: 'quiet', textContent: `Switch to ${names[alt.name]}` });
             altBtn.addEventListener('click', guard(async () => {
               altBtn.disabled = true;
               await api('POST', `runs/${run.id}/retry`, { agent: alt.name });
@@ -497,6 +497,20 @@ export function createPane(root, ctx) {
             }));
             actions.push(altBtn);
           }
+          const resumeBtn = element('button', { type: 'button', className: 'quiet', textContent: 'Resume once when reset' });
+          resumeBtn.addEventListener('click', guard(async () => {
+            resumeBtn.disabled = true;
+            const res = await api('POST', `runs/${run.id}/resume-on-reset`);
+            const whenText = res.scheduledAt ? new Date(res.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            resumeBtn.textContent = whenText ? `Scheduled for ${whenText}` : 'Scheduled to resume';
+          }));
+          actions.push(resumeBtn);
+          const keepBtn = element('button', { type: 'button', className: 'quiet', textContent: 'Keep stopped (Manual)' });
+          keepBtn.addEventListener('click', () => {
+            keepBtn.disabled = true;
+            resumeBtn.disabled = true;
+          });
+          actions.push(keepBtn);
         }
         errBox.append(element('div', { className: 'retry' }, ...actions));
       }

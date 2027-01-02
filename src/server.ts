@@ -250,28 +250,34 @@ export async function startServer(options: ServerOptions) {
       const last = db.get<{ id: string; agent: AgentName; model: string | null; effort: string | null; kind: string }>(
         'SELECT id, agent, model, effort, kind FROM runs WHERE chat_id = ? ORDER BY rowid DESC LIMIT 1', chatId);
       if (!last || last.kind !== 'chat' || retriedOnQuota.has(last.id)) return;
-      retriedOnQuota.add(last.id);
-      const agent = options.agents[last.agent];
-      if (!agent) return;
-      void agent.quota().then((q) => {
-        const nextReset = q?.windows.map((w) => w.resetsAt).filter((t): t is number => typeof t === 'number' && t > nowFn()).sort((a, b) => a - b)[0];
-        if (!nextReset || nextReset - nowFn() > 12 * 3600_000) return;
-        const timer = setTimeout(() => {
-          quotaTimers.delete(chatId);
-          const stillLatest = db.get<{ id: string }>('SELECT id FROM runs WHERE chat_id = ? ORDER BY rowid DESC LIMIT 1', chatId)?.id === last.id;
-          const stillResume = (db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'quotaMode'")?.value ?? 'manual') === 'resume';
-          if (stillLatest && stillResume && ready && lease.state().state !== 'locked' && lease.state().state !== 'choose') {
-            void runner.send(chatId, last.agent, { model: last.model, effort: last.effort }, { type: 'retry', runId: last.id }).catch(() => {});
-          }
-        }, Math.max(1000, nextReset - nowFn()));
-        timer.unref?.();
-        const prev = quotaTimers.get(chatId);
-        if (prev) clearTimeout(prev);
-        quotaTimers.set(chatId, timer);
-      }).catch(() => {});
+      void scheduleQuotaResume(chatId, last);
     },
   });
   const nowFn = options.now ?? Date.now;
+  const scheduleQuotaResume = (chatId: string, last: { id: string; agent: AgentName; model: string | null; effort: string | null }): Promise<{ scheduledAt: number | null; reason?: string }> => {
+    if (retriedOnQuota.has(last.id)) return Promise.resolve({ scheduledAt: null, reason: 'Already scheduled to resume once' });
+    const agent = options.agents[last.agent];
+    if (!agent) return Promise.resolve({ scheduledAt: null, reason: 'Agent is not available' });
+    return agent.quota().then((q) => {
+      const nextReset = q?.windows.map((w) => w.resetsAt).filter((t): t is number => typeof t === 'number' && t > nowFn()).sort((a, b) => a - b)[0];
+      if (!nextReset || nextReset - nowFn() > 12 * 3600_000) {
+        return { scheduledAt: null, reason: 'No reset time within 12 hours' };
+      }
+      retriedOnQuota.add(last.id);
+      const timer = setTimeout(() => {
+        quotaTimers.delete(chatId);
+        const stillLatest = db.get<{ id: string }>('SELECT id FROM runs WHERE chat_id = ? ORDER BY rowid DESC LIMIT 1', chatId)?.id === last.id;
+        if (stillLatest && ready && lease.state().state !== 'locked' && lease.state().state !== 'choose') {
+          void runner.send(chatId, last.agent, { model: last.model, effort: last.effort }, { type: 'retry', runId: last.id }).catch(() => {});
+        }
+      }, Math.max(1000, nextReset - nowFn()));
+      timer.unref?.();
+      const prev = quotaTimers.get(chatId);
+      if (prev) clearTimeout(prev);
+      quotaTimers.set(chatId, timer);
+      return { scheduledAt: nextReset };
+    }).catch(() => ({ scheduledAt: null, reason: 'Could not read quota reset time' }));
+  };
   const retriedOnQuota = new Set<string>();
   const quotaTimers = new Map<string, NodeJS.Timeout>();
   const scheduler = createScheduler({
@@ -1146,6 +1152,17 @@ export async function startServer(options: ServerOptions) {
       case 'DELETE attachments/:id':
         attachments.remove(id!);
         return reply(200, {});
+      case 'POST runs/:id/resume-on-reset': {
+        const run = db.get<{ id: string; chat_id: string; agent: AgentName; model: string | null; effort: string | null; status: string; kind: string }>(
+          'SELECT id, chat_id, agent, model, effort, status, kind FROM runs WHERE id = ?', id!);
+        if (!run) throw new AppError(404, 'not_found', 'This task was not found');
+        if (run.status !== 'quota_exhausted' || run.kind !== 'chat') {
+          throw new AppError(409, 'invalid_state', 'Only a quota-stopped chat task can resume on reset');
+        }
+        const res = await scheduleQuotaResume(run.chat_id, { id: run.id, agent: run.agent, model: run.model, effort: run.effort });
+        if (!res.scheduledAt) throw new AppError(409, 'no_reset_time', res.reason ?? 'Could not schedule resume');
+        return reply(200, { scheduledAt: res.scheduledAt });
+      }
       case 'POST runs/:id/retry': {
         const body = await readJson(req);
         const run = db.get<{ chat_id: string }>('SELECT chat_id FROM runs WHERE id = ?', id!);
