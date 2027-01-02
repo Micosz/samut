@@ -13,6 +13,7 @@ import { listSubtasks, type CopyStatus } from './coordinator.ts';
 import { applyCopyChanges, inspectCopy, MergeConflictError, removeFolderCopy, undoAccept, type CopyCommand } from './copies.ts';
 import { openDb } from './db.ts';
 import { summarizeRecords } from './history.ts';
+import { parseScheduleDraft } from './schedule-draft.ts';
 import { generateFollowUpSuggestion } from './suggestions.ts';
 import { checkForUpdates, type CheckUpdates, type UpdateStatus } from './updates.ts';
 import { pickDefaultModel, readDefaultModels, saveDefaultModels, type DefaultModelScope } from './default-models.ts';
@@ -499,6 +500,9 @@ export async function startServer(options: ServerOptions) {
         return reply(200, { skills: listSkills(options.home).map(({ name, description }) => ({ name, description })) });
       case 'GET memory':
         return reply(200, { text: db.get<{ text: string }>('SELECT text FROM memory WHERE id = 1')?.text ?? '' });
+      case 'POST schedules/:id':
+        if (id !== 'draft') throw new AppError(404, 'not_found', 'Not found');
+        return reply(200, { draft: parseScheduleDraft(String((await readJson(req)).text ?? '')) });
       case 'GET schedules':
         return reply(200, { schedules: db.all<ScheduleRow>(`SELECT ${scheduleColumns} FROM schedules ORDER BY created_at, rowid`).map(showSchedule) });
       case 'POST schedules': {
