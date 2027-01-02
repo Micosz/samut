@@ -149,10 +149,11 @@
           <div class="pane-queue" data-role="queue" hidden></div>
           <div class="pane-picked" data-role="picked" hidden></div>
           <ul class="pane-attached" data-role="attached" aria-label="Attached files"></ul>
+          <div class="quote-chips" data-role="quote-chips" aria-label="Quoted excerpts"></div>
           <p class="notice pane-left-out" data-role="left-out" role="status"></p>
           <label class="unseen" data-for="text">Message</label>
           <textarea class="pane-text" data-role="text" data-id="text" rows="1" maxlength="200000" placeholder="Ask Claude, Codex or Gemini" data-describedby="hint" aria-autocomplete="list" data-controls="skills"></textarea>
-          <p class="notice pane-pdf-hint" data-role="pdf-hint" hidden>The agent may not be able to read a PDF without poppler. Install it with <code>brew install poppler</code>, or attach a DOCX or a picture.</p>
+          <p class="notice pane-pdf-hint" data-role="pdf-hint" hidden>PDF text is extracted automatically on macOS.</p>
           <div class="tools">
             <button class="icon" data-role="attach" type="button" aria-label="Attach files" title="Attach files"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
             <input data-role="files" type="file" multiple hidden>
@@ -291,6 +292,14 @@
       <ul id="backups" aria-labelledby="backups-title"></ul>
       <h3>Word, Excel and PowerPoint tools</h3>
       <p id="office-status" class="notice"></p>
+      <h3>Updates</h3>
+      <div id="updates-box" class="updates-box">
+        <p id="updates-status" class="notice">Not checked yet.</p>
+        <ul id="updates-list"></ul>
+        <div class="actions">
+          <button id="updates-check" type="button">Check now</button>
+        </div>
+      </div>
       <h3>Kairotic Day calendar</h3>
       <p id="kairotic-status" class="notice">Not connected.</p>
       <div class="kairotic-settings">

@@ -13,6 +13,8 @@ import { listSubtasks, type CopyStatus } from './coordinator.ts';
 import { applyCopyChanges, inspectCopy, MergeConflictError, removeFolderCopy, undoAccept, type CopyCommand } from './copies.ts';
 import { openDb } from './db.ts';
 import { summarizeRecords } from './history.ts';
+import { generateFollowUpSuggestion } from './suggestions.ts';
+import { checkForUpdates, type CheckUpdates, type UpdateStatus } from './updates.ts';
 import { pickDefaultModel, readDefaultModels, saveDefaultModels, type DefaultModelScope } from './default-models.ts';
 import { AppError } from './errors.ts';
 import { exportChatMarkdown, exportDisposition } from './export.ts';
@@ -57,7 +59,10 @@ export type ServerOptions = {
   onListen?(loginUrl: string): void;
   /** Run initial agent sandbox checks after the server becomes ready, so the page opens immediately. */
   checkAgentsInBackground?: boolean;
+  suggestAllAgents?: boolean;
   readWebPage?: ReadWebPage;
+  checkUpdates?: CheckUpdates;
+  checkUpdatesInBackground?: boolean;
   calendarClaude?: CalendarClaudeRunner;
   calendarReader?: CalendarReaderFn;
   calendarStatus?: CalendarStatusFn;
@@ -244,6 +249,27 @@ export async function startServer(options: ServerOptions) {
     onEvent: (event) => streams.forEach((res) => writeEvent(res, event)),
     onEnd: ({ chatId, status }) => {
       options.onRunEnd?.({ chatId, status, title: findChat(chatId).title });
+      if (status === 'succeeded' && options.suggestAllAgents) {
+        const last = db.get<{ id: string; agent: AgentName; kind: string; prompt_seq: number }>(
+          'SELECT id, agent, kind, prompt_seq FROM runs WHERE chat_id = ? ORDER BY rowid DESC LIMIT 1', chatId);
+        if (last && last.kind === 'chat' && last.agent !== 'claude') {
+          const agent = options.agents[last.agent];
+          const question = db.get<{ text: string }>('SELECT text FROM messages WHERE chat_id = ? AND seq = ?', chatId, last.prompt_seq)?.text ?? '';
+          const answer = db.get<{ text: string }>("SELECT text FROM messages WHERE run_id = ? AND author != 'user' ORDER BY seq DESC LIMIT 1", last.id)?.text ?? '';
+          if (agent && question && answer) {
+            void generateFollowUpSuggestion(last.agent, agent, question, answer).then((text) => {
+              if (!text) return;
+              const createdAt = nowFn();
+              const payload = { text };
+              const { lastInsertRowid } = db.run(
+                'INSERT INTO run_events (run_id, type, payload, created_at) VALUES (?, ?, ?, ?)',
+                last.id, 'suggestion', JSON.stringify(payload), createdAt);
+              const event = { id: Number(lastInsertRowid), chatId, runId: last.id, type: 'suggestion', payload, createdAt };
+              streams.forEach((res) => writeEvent(res, event));
+            }).catch(() => {});
+          }
+        }
+      }
       if (status !== 'quota_exhausted') return;
       const mode = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'quotaMode'")?.value ?? 'manual';
       if (mode !== 'resume') return;
@@ -254,6 +280,17 @@ export async function startServer(options: ServerOptions) {
     },
   });
   const nowFn = options.now ?? Date.now;
+  let updateStatus: UpdateStatus = { checkedAt: null, updates: [] };
+  const runUpdateCheck = async (): Promise<UpdateStatus> => {
+    try {
+      const checker = options.checkUpdates ?? checkForUpdates;
+      const updates = await checker({ codex: statuses.codex?.version ?? null });
+      updateStatus = { checkedAt: nowFn(), updates };
+    } catch {
+      updateStatus = { checkedAt: nowFn(), updates: updateStatus.updates };
+    }
+    return updateStatus;
+  };
   const scheduleQuotaResume = (chatId: string, last: { id: string; agent: AgentName; model: string | null; effort: string | null }): Promise<{ scheduledAt: number | null; reason?: string }> => {
     if (retriedOnQuota.has(last.id)) return Promise.resolve({ scheduledAt: null, reason: 'Already scheduled to resume once' });
     const agent = options.agents[last.agent];
@@ -1312,6 +1349,11 @@ export async function startServer(options: ServerOptions) {
         await runner.restore(id!, undo);
         return reply(200, {});
       }
+      case 'GET updates':
+        return reply(200, updateStatus);
+      case 'POST updates/:id':
+        if (id !== 'check') throw new AppError(404, 'not_found', 'Not found');
+        return reply(200, await runUpdateCheck());
       case 'GET settings': {
         const installed = Boolean(findOfficeTools(options.dataDir));
         const unavailableAgents = installed
@@ -1506,6 +1548,10 @@ export async function startServer(options: ServerOptions) {
     attachments.cleanUp();
     if (lease.state().state === 'held') void backups.daily();
   }, 60 * 60 * 1000);
+  if (options.checkUpdatesInBackground) {
+    const timer = setTimeout(() => { void runUpdateCheck(); }, 2_000);
+    timer.unref?.();
+  }
   let stopping: Promise<void> | undefined;
   return {
     port,

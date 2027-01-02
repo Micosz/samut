@@ -273,6 +273,7 @@ JSON in and out, with camelCase field names. Errors are `{"error":{"code":"...",
 | `POST /api/runs/:id/restore` | `{undo?}`. Restores the files from before this run, or with `undo` from before its last restore |
 | `GET /api/events?after=<id>` | Server-sent events for all chats, from `run_events` |
 | `GET`, `PUT /api/settings` | Backup folder, daily backup, and saved `defaultModels` (`chat`, `coordinator`, `schedule` per agent) |
+| `GET /api/updates`, `POST /api/updates/check` | Read-only background update check (`{checkedAt, updates}`) for Protheon (`origin/main`) and Codex CLI; never auto-updates |
 | `PATCH /api/settings` | `{theme?, sidebar?, figure?, defaultModels?}`: `dark`, `light` or `auto`; `open` or `closed`; `cloud` or `grass` (the figure of Codex); and per-scope default models (`chat`, `coordinator`, `schedule`) per agent stored in `settings` as `defaultModel.<scope>.<agent>` (`null` clears to Auto). `GET /api/status` returns all of them. When a run has no explicit model, Protheon applies the saved default for its scope if that model is still offered and unlocked, otherwise falls back to the CLI's default |
 | `POST /api/backups` | Back up now |
 | `POST /api/backups/restore` | `{backupId}` |

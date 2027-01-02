@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { cleanAttachmentName, MAX_FOLDER_HEADER, validateFolderPlan } from './folder-path.ts';
+import { extractPdfText } from './pdf-text.ts';
 import { extractZipToFolder } from './zip.ts';
 
 export type Attachment = { id: string; name: string; size: number; files: number | null; runId: string | null; queuedId: string | null };
@@ -54,6 +55,10 @@ export function createAttachments(db: Db, dataDir: string) {
         db.run('INSERT INTO attachments (id, chat_id, name, size, files, created_at) VALUES (?, ?, ?, ?, ?, ?)',
           id, chatId, extracted.name, extracted.totalBytes, extracted.files, Date.now());
         return { id, name: extracted.name, size: extracted.totalBytes, files: extracted.files, runId: null, queuedId: null };
+      }
+      if (/\.pdf$/i.test(name)) {
+        const text = await extractPdfText(target);
+        if (text) writeFileSync(join(folder, `${name}.txt`), text, { mode: 0o600 });
       }
       // Fails if the chat was deleted meanwhile.
       db.run('INSERT INTO attachments (id, chat_id, name, size, files, created_at) VALUES (?, ?, ?, ?, NULL, ?)', id, chatId, name, size, Date.now());

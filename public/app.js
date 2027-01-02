@@ -476,7 +476,7 @@ async function openChat(id, pane = activePane) {
   await pane.open(id);
 }
 
-async function openBeside(id = null) {
+async function openBeside(id = null, side = 'right') {
   if (id) {
     const existing = panes.find((p) => p.getChatId() === id);
     if (existing) {
@@ -491,20 +491,25 @@ async function openBeside(id = null) {
       await panes[0].open(id);
       return;
     }
-    const right = mountPane();
+    const created = mountPane();
     showPage('chat');
+    if (side === 'left') {
+      panes.reverse();
+      $('panes').prepend(created.root);
+    }
     syncSplitLayout();
-    if (id) await right.open(id);
+    if (id) await created.open(id);
     else {
-      right.showHome(null);
-      setActivePane(right);
-      right.focus();
+      created.showHome(null);
+      setActivePane(created);
+      created.focus();
     }
   } else {
-    if (id) await panes[1].open(id);
+    const target = side === 'left' ? panes[0] : panes[1];
+    if (id) await target.open(id);
     else {
-      setActivePane(panes[1]);
-      panes[1].focus();
+      setActivePane(target);
+      target.focus();
     }
   }
   syncSplitLayout();
@@ -566,10 +571,17 @@ function chatNode(chat) {
     await openBeside(chat.id);
     if (document.body.classList.contains('nav-peek') && !$('search').hidden) await closeSearch();
   }));
+  beside.classList.add('beside');
   beside.disabled = false;
   const remove = iconButton('bin', 'Delete chat', `Delete “${chat.title}”`, guard(() => deleteChat(chat)));
   remove.disabled ||= Boolean(chat.active);
-  return element('li', {}, button, beside, remove);
+  const item = element('li', { draggable: true }, button, beside, remove);
+  item.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData('application/x-protheon-chat', chat.id);
+    event.dataTransfer?.setData('text/plain', chat.title);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  });
+  return item;
 }
 const workingMark = () => element('i', { className: 'status-dot running', title: 'Working', role: 'img', ariaLabel: 'Working' });
 const approvalMark = () => element('i', { className: 'status-dot waiting', title: 'Waiting for approval', role: 'img', ariaLabel: 'Waiting for approval' });
@@ -607,6 +619,29 @@ function projectsNode() {
       ...(project.id === open && mine.length ? [element('ul', {}, ...mine.map(chatNode))] : []));
   })));
 }
+
+const deskEl = $('desk');
+const clearDragZones = () => deskEl.classList.remove('drag-left', 'drag-right');
+deskEl.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer?.types?.includes('application/x-protheon-chat')) return;
+  event.preventDefault();
+  const rect = deskEl.getBoundingClientRect();
+  const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+  deskEl.classList.toggle('drag-left', side === 'left');
+  deskEl.classList.toggle('drag-right', side === 'right');
+});
+deskEl.addEventListener('dragleave', (event) => {
+  if (!deskEl.contains(event.relatedTarget)) clearDragZones();
+});
+deskEl.addEventListener('drop', guard(async (event) => {
+  const chatId = event.dataTransfer?.getData('application/x-protheon-chat');
+  clearDragZones();
+  if (!chatId) return;
+  event.preventDefault();
+  const rect = deskEl.getBoundingClientRect();
+  const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+  await openBeside(chatId, side);
+}));
 
 let searches = 0;
 async function loadChats() {
@@ -2036,6 +2071,61 @@ async function refreshCalendarStatus() {
   drawKairoticSettings();
 }
 
+function drawUpdates(status) {
+  const list = $('updates-list');
+  const note = $('updates-status');
+  const items = status?.updates ?? [];
+  if (!status?.checkedAt) {
+    note.textContent = 'Not checked yet.';
+    list.replaceChildren();
+    return;
+  }
+  if (!items.length) {
+    note.textContent = 'Up to date.';
+    list.replaceChildren();
+    return;
+  }
+  note.textContent = `${items.length} update${items.length === 1 ? '' : 's'} available. Run the command in Terminal when ready.`;
+  list.replaceChildren(...items.map((item) => {
+    const copy = element('button', { type: 'button', className: 'quiet', textContent: 'Copy' });
+    copy.addEventListener('click', guard(async () => {
+      await navigator.clipboard.writeText(item.command);
+      showToast('Copied');
+    }));
+    return element('li', { className: 'update-item' },
+      element('strong', { textContent: `${item.name} (${item.current} → ${item.latest})` }),
+      element('code', { textContent: item.command }),
+      copy);
+  }));
+}
+
+async function checkUpdatesNow() {
+  const button = $('updates-check');
+  button.disabled = true;
+  try {
+    drawUpdates(await api('POST', 'updates/check'));
+    showToast('Updates checked');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('updates-check').addEventListener('click', guard(checkUpdatesNow));
+
+let updatesToastShown = false;
+async function loadUpdatesNotice() {
+  const status = await api('GET', 'updates').catch(() => null);
+  if (!status) return;
+  drawUpdates(status);
+  if (!updatesToastShown && status.updates?.length) {
+    updatesToastShown = true;
+    const first = status.updates[0];
+    showToast(status.updates.length === 1
+      ? `Update available: ${first.name} (${first.latest})`
+      : `${status.updates.length} updates available — check Settings`);
+  }
+}
+
 $('kairotic-connect').addEventListener('click', inSettings(async () => {
   const token = $('kairotic-token').value.trim();
   const url = $('kairotic-url').value.trim();
@@ -2240,6 +2330,7 @@ await guard(async () => {
     setTheme(status.theme);
     setFigure(status.figure);
     setQuotaMode(status.quotaMode);
+    void loadUpdatesNotice();
     setDefaultModels(status.defaultModels);
     document.body.classList.toggle('nav-closed', status.sidebar === 'closed');
     available = showAgents(status);
