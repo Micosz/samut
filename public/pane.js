@@ -641,6 +641,26 @@ export function createPane(root, ctx) {
     return btn;
   }
 
+  function fileBadge(file) {
+    if (file.files != null) return { label: 'DIR', kind: 'folder' };
+    const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase() ?? '';
+    if (ext === 'pdf') return { label: 'PDF', kind: 'pdf' };
+    if (['doc', 'docx'].includes(ext)) return { label: 'DOC', kind: 'doc' };
+    if (['xls', 'xlsx', 'csv'].includes(ext)) return { label: 'XLS', kind: 'sheet' };
+    if (['ppt', 'pptx'].includes(ext)) return { label: 'PPT', kind: 'slide' };
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return { label: 'IMG', kind: 'img' };
+    if (['js', 'ts', 'py', 'swift', 'json', 'md', 'txt', 'html', 'css'].includes(ext)) return { label: ext.toUpperCase().slice(0, 4), kind: 'code' };
+    return { label: 'FILE', kind: 'other' };
+  }
+
+  function sentFileChip(file) {
+    const badge = fileBadge(file);
+    const name = file.files != null ? `${file.name} (${file.files} ${file.files === 1 ? 'file' : 'files'})` : file.name;
+    return element('li', { className: 'file-chip', title: name },
+      element('span', { className: `file-badge kind-${badge.kind}`, textContent: badge.label }),
+      element('span', { className: 'file-chip-name', textContent: name }));
+  }
+
   function runNode(run) {
     const messages = current.messages.filter((m) => m.runId === run.id);
     const events = current.events.filter((e) => e.runId === run.id);
@@ -663,7 +683,7 @@ export function createPane(root, ctx) {
         if (editors.has(run.id)) parts.push(editorNode(run, userMsg.text));
         else parts.push(element('div', { className: 'user', textContent: userMsg.text }));
         if (attached.length) {
-          parts.push(element('ul', { className: 'sent-files' }, ...attached.map((f) => element('li', { textContent: f.files != null ? `${f.name} (${f.files} files)` : f.name }))));
+          parts.push(element('ul', { className: 'sent-files', ariaLabel: 'Sent attachments' }, ...attached.map(sentFileChip)));
         }
       }
     }
@@ -832,8 +852,12 @@ export function createPane(root, ctx) {
         }
         draw();
       }));
+      const badge = fileBadge(file);
       const label = file.files != null ? `${file.name} (${file.files} ${file.files === 1 ? 'file' : 'files'})` : file.name;
-      return element('li', {}, label, rm);
+      return element('li', { title: label },
+        element('span', { className: `file-badge kind-${badge.kind}`, textContent: badge.label }),
+        element('span', { className: 'file-chip-name', textContent: label }),
+        rm);
     }));
     q('pdf-hint').hidden = true;
     if (!files.length) q('left-out').textContent = '';
