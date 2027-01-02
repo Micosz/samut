@@ -573,7 +573,7 @@ function chatNode(chat) {
   }));
   beside.classList.add('beside');
   beside.disabled = false;
-  const remove = iconButton('bin', 'Delete chat', `Delete “${chat.title}”`, guard(() => deleteChat(chat)));
+  const remove = iconButton('bin', 'Delete chat', `Delete “${chat.title}”`, guard(() => deleteChat(chat, remove)));
   remove.disabled ||= Boolean(chat.active);
   const item = element('li', { draggable: true }, button, beside, remove);
   item.addEventListener('dragstart', (event) => {
@@ -1555,15 +1555,103 @@ $('project-delete').addEventListener('click', () => {
   });
 });
 
-async function deleteChat({ id, title, projectId }) {
-  if (!confirm(`Delete “${title}” and its whole history? The files in its folder stay.`)) return;
+let activeConfirm = null;
+function closeConfirm() {
+  if (!activeConfirm) return;
+  const { node, cleanup, resolve } = activeConfirm;
+  activeConfirm = null;
+  cleanup();
+  node.remove();
+  resolve(false);
+}
+
+/** Anchored frosted-glass confirmation popover placed directly below (or above) `anchor`. */
+function confirmAt(anchor, { title, body, confirmLabel = 'Delete', danger = true }) {
+  closeConfirm();
+  return new Promise((resolve) => {
+    const cancelBtn = element('button', { type: 'button', className: 'quiet', textContent: 'Cancel' });
+    const okBtn = element('button', { type: 'button', className: danger ? 'confirm-danger' : 'primary', textContent: confirmLabel });
+    const node = element('div', { className: 'confirm-pop', role: 'alertdialog', ariaLabel: title },
+      element('p', { className: 'confirm-pop-title', textContent: title }),
+      ...(body ? [element('p', { className: 'confirm-pop-body', textContent: body })] : []),
+      element('div', { className: 'confirm-pop-actions' }, cancelBtn, okBtn));
+    node.setAttribute('popover', 'manual');
+    document.body.append(node);
+
+    const finish = (value) => {
+      if (!activeConfirm || activeConfirm.node !== node) return;
+      activeConfirm = null;
+      cleanup();
+      node.classList.remove('open');
+      setTimeout(() => node.remove(), 180);
+      resolve(value);
+    };
+    const onPointerDown = (event) => {
+      if (!node.contains(event.target) && !anchor?.contains(event.target)) finish(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    };
+    const onMove = () => finish(false);
+    const onScroll = (event) => {
+      if (event.target === document || event.target === $('chats')) finish(false);
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+    activeConfirm = { node, cleanup, resolve };
+
+    cancelBtn.addEventListener('click', () => finish(false));
+    okBtn.addEventListener('click', () => finish(true));
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onScroll, true);
+
+    if (typeof node.showPopover === 'function') node.showPopover();
+    const rect = anchor?.getBoundingClientRect?.() ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0);
+    const popRect = node.getBoundingClientRect();
+    const margin = 10;
+    const fitsBelow = rect.bottom + 8 + popRect.height <= window.innerHeight - margin;
+    const top = fitsBelow ? rect.bottom + 8 : Math.max(margin, rect.top - popRect.height - 8);
+    const rawLeft = rect.left + rect.width / 2 - 44;
+    const left = Math.max(margin, Math.min(rawLeft, window.innerWidth - popRect.width - margin));
+    const arrowX = Math.max(18, Math.min(popRect.width - 18, rect.left + rect.width / 2 - left));
+    node.classList.toggle('above', !fitsBelow);
+    node.style.left = `${left}px`;
+    node.style.top = `${top}px`;
+    node.style.setProperty('--arrow-x', `${arrowX}px`);
+    requestAnimationFrame(() => {
+      node.classList.add('open');
+      cancelBtn.focus();
+    });
+  });
+}
+
+async function deleteChat({ id, title, projectId }, anchor = null) {
+  const trigger = anchor?.isConnected ? anchor : activePane?.root?.querySelector?.('[data-role="menu"]') ?? null;
+  const ok = await confirmAt(trigger, {
+    title: `Delete “${title}”?`,
+    body: 'Its chat history will be removed. Files in its folder stay.',
+    confirmLabel: 'Delete',
+  });
+  if (!ok) return;
   try {
     await api('DELETE', `chats/${id}`);
   } catch (error) {
     if (error.code !== 'unaccepted_work') throw error;
-    if (!confirm(`${error.message}\n\nDelete chat and discard its copy?`)) return;
+    const forced = await confirmAt(trigger, {
+      title: 'Delete and discard copy?',
+      body: error.message,
+      confirmLabel: 'Delete anyway',
+    });
+    if (!forced) return;
     await api('DELETE', `chats/${id}?force=1`);
   }
+  showToast('Chat deleted');
   const owner = panes.find((p) => p.getChatId() === id);
   if (owner && panes.length === 2) await closePane(owner);
   else if (owner) await goHome(projectOf({ projectId }));

@@ -1050,3 +1050,88 @@ input[type=radio], input[type=checkbox] { accent-color: var(--water); }
 #updates-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .update-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 10px; background: var(--soft); font-size: .88rem; }
 .update-item code { flex: 1 1 12rem; min-width: 0; padding: 2px 6px; border-radius: 6px; background: var(--ground); overflow-wrap: anywhere; }
+
+/* Anchored glass delete confirmation popover */
+.confirm-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(296px, calc(100vw - 20px));
+  display: grid;
+  gap: 8px;
+  padding: 14px 15px 13px;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ground) 86%, transparent);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: 0 22px 48px -12px var(--shade), 0 0 0 1px color-mix(in srgb, #fff 35%, transparent) inset;
+  color: var(--ink);
+  opacity: 0;
+  transform: translateY(-6px) scale(.94);
+  transform-origin: var(--arrow-x, 44px) top;
+  transition: opacity .2s var(--ease-silk), transform .28s var(--ease-spring);
+}
+[data-theme=dark] .confirm-pop {
+  box-shadow: 0 24px 52px -12px rgba(0, 0, 0, .62), 0 0 0 1px color-mix(in srgb, #fff 10%, transparent) inset;
+}
+.confirm-pop.above {
+  transform: translateY(6px) scale(.94);
+  transform-origin: var(--arrow-x, 44px) bottom;
+}
+.confirm-pop.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.confirm-pop::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: calc(var(--arrow-x, 44px) - 6px);
+  width: 11px;
+  height: 11px;
+  border-left: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  transform: rotate(45deg);
+}
+.confirm-pop.above::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+.confirm-pop-title {
+  margin: 0;
+  font: 600 .96rem/1.35 var(--body);
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+.confirm-pop-body {
+  margin: 0;
+  font-size: .83rem;
+  line-height: 1.45;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.confirm-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.confirm-pop-actions button {
+  min-height: 32px;
+  padding: 4px 13px;
+  border-radius: 99px;
+  font-size: .84rem;
+  font-weight: 500;
+}
+.confirm-pop-actions .confirm-danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--bad) 70%, transparent);
+  transition: transform .18s var(--ease-spring), filter .18s var(--ease-silk);
+}
+.confirm-pop-actions .confirm-danger:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.confirm-pop-actions .confirm-danger:active { transform: translateY(0) scale(.97); }
